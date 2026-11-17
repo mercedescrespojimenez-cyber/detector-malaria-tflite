@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">Detector de malaria</string>
+    <string name="instrucciones">Elige una imagen de una célula de un frotis de sangre o haz una foto. El modelo indica si la célula está parasitada por <i>Plasmodium</i>.</string>
+    <string name="galeria">Galería</string>
+    <string name="camara">Cámara</string>
+    <string name="imagen_descripcion">Imagen que se va a clasificar</string>
+    <string name="resultado_titulo">Resultado</string>
+    <string name="analizando">Analizando…</string>
+    <string name="detalle_resultado">Confianza %1$d %% · inferencia en %2$d ms en el dispositivo</string>
+    <string name="aviso_clinico">Demostración académica (MIBSD, Universidad de Sevilla). No apta para uso clínico: el diagnóstico de la malaria debe confirmarlo un profesional.</string>
+    <string name="info_modelo">Modelo: MobileNetV2 con transfer learning, exportado a TensorFlow Lite. Datos: dataset malaria de TensorFlow Datasets (NIH).</string>
+    <string name="error_modelo">No se ha podido cargar el modelo (%1$s). Copia modelo_malaria.tflite y labels.txt en app/src/main/assets.</string>
+    <string name="error_imagen">No se ha podido leer la imagen</string>
+</resources>

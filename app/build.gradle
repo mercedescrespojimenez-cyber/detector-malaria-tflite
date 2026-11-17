@@ -1,0 +1,45 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'es.us.mibsd.malaria'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "es.us.mibsd.malaria"
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName "1.0"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    // El modelo no se comprime dentro del APK: así se puede mapear en memoria directamente
+    androidResources {
+        noCompress 'tflite'
+    }
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'androidx.activity:activity:1.9.3'          // selector de fotos y cámara
+    implementation 'com.google.android.material:material:1.12.0'
+
+    // Intérprete de TensorFlow Lite (LiteRT). Alternativa equivalente: 'com.google.ai.edge.litert:litert:1.0.1'
+    implementation 'org.tensorflow:tensorflow-lite:2.16.1'
+
+    testImplementation 'junit:junit:4.13.2'
+}

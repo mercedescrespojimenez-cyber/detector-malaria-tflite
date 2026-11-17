@@ -1,0 +1,3 @@
+Copia en esta carpeta los dos ficheros que genera el cuaderno de Colab:
+  - modelo_malaria.tflite
+  - labels.txt
