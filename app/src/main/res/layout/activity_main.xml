@@ -38,7 +38,7 @@
                 android:id="@+id/ivImagen"
                 android:layout_width="match_parent"
                 android:layout_height="260dp"
-                android:background="#FFEEEEEE"
+                android:background="@color/arena"
                 android:contentDescription="@string/imagen_descripcion"
                 android:scaleType="fitCenter" />
         </com.google.android.material.card.MaterialCardView>
@@ -85,10 +85,12 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/resultado_titulo"
+                    android:textColor="@color/caramelo"
                     android:textAppearance="@style/TextAppearance.MaterialComponents.Overline" />
 
                 <TextView
                     android:id="@+id/tvClase"
+                    android:textColor="@color/marron"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:textAppearance="@style/TextAppearance.MaterialComponents.Headline5" />
@@ -113,6 +115,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
             android:text="@string/aviso_clinico"
+            android:textColor="@color/aviso_texto"
             android:textAppearance="@style/TextAppearance.MaterialComponents.Caption"
             android:textStyle="bold" />
 

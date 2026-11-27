@@ -1,7 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Paleta cálida tomada de la plantilla del máster (MIBSD) -->
 <resources>
-    <color name="granate">#FF8B1E3F</color>
-    <color name="granate_oscuro">#FF5E1229</color>
-    <color name="aviso_fondo">#FFFFF3E0</color>
-    <color name="aviso_texto">#FF8A4B00</color>
+    <color name="marron">#FF5C3317</color>          <!-- barra superior y botones -->
+    <color name="marron_oscuro">#FF3D1F0D</color>   <!-- barra de estado -->
+    <color name="caramelo">#FF8B5E3C</color>        <!-- acentos y barras de probabilidad -->
+    <color name="dorado">#FFC4A35A</color>          <!-- detalles -->
+    <color name="crema">#FFF7F3EE</color>           <!-- fondo de la pantalla -->
+    <color name="arena">#FFEFE7DC</color>           <!-- fondo de la imagen y pista de las barras -->
+    <color name="texto">#FF2C2424</color>           <!-- texto principal -->
+    <color name="texto_secundario">#FF6B5B4E</color><!-- texto secundario -->
+    <color name="aviso_fondo">#FFF5E6CC</color>
+    <color name="aviso_texto">#FF7A4A1C</color>
 </resources>
