@@ -2,6 +2,7 @@ package es.us.mibsd.malaria;
 
 import android.content.ClipData;
 import android.content.ContentValues;
+import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
@@ -11,6 +12,7 @@ import android.os.Environment;
 import android.provider.MediaStore;
 import android.view.DragEvent;
 import android.view.LayoutInflater;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.Button;
 import android.widget.ImageView;
@@ -19,8 +21,8 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
-import androidx.activity.result.PickVisualMediaRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.android.material.card.MaterialCardView;
@@ -48,22 +50,34 @@ public class MainActivity extends AppCompatActivity {
     /** La inferencia se hace en un hilo aparte para no bloquear la interfaz. */
     private final ExecutorService hilo = Executors.newSingleThreadExecutor();
 
-    /** Selector de fotos del sistema (en versiones antiguas usa el selector de documentos). */
-    private final ActivityResultLauncher<PickVisualMediaRequest> elegirImagen =
-            registerForActivityResult(new ActivityResultContracts.PickVisualMedia(), uri -> {
-                if (uri != null) {
-                    clasificaUri(uri);
-                    guardarUriEnGaleria(uri);
+    private boolean esFotoCamara = false;
+    private Bitmap ultimoBitmapCamara = null;
+
+    /** Selector de galería tradicional (permite navegar por álbumes y carpetas). */
+    private final ActivityResultLauncher<Intent> elegirGaleriaTradicional =
+            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (result.getResultCode() == RESULT_OK && result.getData() != null) {
+                    Uri uri = result.getData().getData();
+                    if (uri != null) {
+                        try {
+                            getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        } catch (Exception ignored) {}
+                        clasificaUri(uri);
+                    }
                 }
             });
 
-    /** Selector de archivo local (para subir desde almacenamiento local / explorador de archivos). */
-    private final ActivityResultLauncher<String> elegirArchivoLocal =
-            registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
-                if (uri != null) {
-                    clasificaUri(uri);
-                    guardarUriEnGaleria(uri);
-                    Toast.makeText(this, R.string.imagen_subida_guardada, Toast.LENGTH_SHORT).show();
+    /** Selector de archivo local usando el explorador de archivos (Downloads, etc.). */
+    private final ActivityResultLauncher<Intent> elegirArchivoLocal =
+            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (result.getResultCode() == RESULT_OK && result.getData() != null) {
+                    Uri uri = result.getData().getData();
+                    if (uri != null) {
+                        try {
+                            getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        } catch (Exception ignored) {}
+                        clasificaUri(uri);
+                    }
                 }
             });
 
@@ -71,8 +85,9 @@ public class MainActivity extends AppCompatActivity {
     private final ActivityResultLauncher<Void> hacerFoto =
             registerForActivityResult(new ActivityResultContracts.TakePicturePreview(), foto -> {
                 if (foto != null) {
+                    esFotoCamara = true;
+                    ultimoBitmapCamara = foto;
                     clasificaBitmap(foto);
-                    guardarEnGaleria(foto);
                 }
             });
 
@@ -92,11 +107,37 @@ public class MainActivity extends AppCompatActivity {
         Button btnArchivo = findViewById(R.id.btnArchivo);
         Button btnCamara = findViewById(R.id.btnCamara);
 
-        btnGaleria.setOnClickListener(v -> elegirImagen.launch(new PickVisualMediaRequest.Builder()
-                .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE)
-                .build()));
-        btnArchivo.setOnClickListener(v -> elegirArchivoLocal.launch("image/*"));
+        btnGaleria.setOnClickListener(v -> {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("image/*");
+            try {
+                Uri picturesUri = android.provider.DocumentsContract.buildDocumentUri(
+                        "com.android.externalstorage.documents", "primary:Pictures");
+                intent.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, picturesUri);
+            } catch (Exception ignored) {}
+            elegirGaleriaTradicional.launch(intent);
+        });
+        btnArchivo.setOnClickListener(v -> {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("image/*");
+            // Sugerir la carpeta de Descargas como ubicación inicial si el sistema lo soporta
+            try {
+                Uri downloadsUri = android.provider.DocumentsContract.buildDocumentUri(
+                        "com.android.externalstorage.documents", "primary:Download");
+                intent.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, downloadsUri);
+            } catch (Exception ignored) {}
+            elegirArchivoLocal.launch(intent);
+        });
         btnCamara.setOnClickListener(v -> hacerFoto.launch(null));
+        Button btnVolver = findViewById(R.id.btnVolver);
+        btnVolver.setOnClickListener(v -> reiniciarVista());
+
+        aplicarEfectoHover(btnGaleria);
+        aplicarEfectoHover(btnArchivo);
+        aplicarEfectoHover(btnCamara);
+        aplicarEfectoHover(btnVolver);
 
         // Efecto visual y funcionalidad de arrastrar y soltar (Drag and Drop)
         cardImagen.setOnDragListener((v, event) -> {
@@ -121,7 +162,6 @@ public class MainActivity extends AppCompatActivity {
                         Uri uri = clipData.getItemAt(0).getUri();
                         if (uri != null) {
                             clasificaUri(uri);
-                            guardarUriEnGaleria(uri);
                             Toast.makeText(this, R.string.imagen_arrastrada_guardada, Toast.LENGTH_SHORT).show();
                             return true;
                         }
@@ -187,6 +227,12 @@ public class MainActivity extends AppCompatActivity {
         tvDetalle.setText(getString(R.string.detalle_resultado,
                 Math.round(r.confianza() * 100), r.milisegundos));
 
+        if (esFotoCamara && ultimoBitmapCamara != null) {
+            guardarBitmapEnResultados(ultimoBitmapCamara, r.claseGanadora());
+            esFotoCamara = false;
+            ultimoBitmapCamara = null;
+        }
+
         // Una barra por clase con su probabilidad
         contenedorProbabilidades.removeAllViews();
         LayoutInflater inflador = LayoutInflater.from(this);
@@ -201,14 +247,14 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    /** Guarda un Bitmap en la galería pública del dispositivo (MediaStore). */
-    private void guardarEnGaleria(Bitmap bitmap) {
+    /** Guarda un Bitmap de la cámara en Pictures/Resultados/[ClaseGanadora] (ej: Parasitada o No infectada). */
+    private void guardarBitmapEnResultados(Bitmap bitmap, String claseGanadora) {
         try {
             ContentValues values = new ContentValues();
-            values.put(MediaStore.Images.Media.DISPLAY_NAME, "malaria_" + System.currentTimeMillis() + ".jpg");
+            values.put(MediaStore.Images.Media.DISPLAY_NAME, "malaria_" + claseGanadora.toLowerCase(Locale.ROOT) + "_" + System.currentTimeMillis() + ".jpg");
             values.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                values.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/DetectorMalaria");
+                values.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Resultados/" + claseGanadora);
                 values.put(MediaStore.Images.Media.IS_PENDING, 1);
             }
 
@@ -224,35 +270,43 @@ public class MainActivity extends AppCompatActivity {
                     values.put(MediaStore.Images.Media.IS_PENDING, 0);
                     getContentResolver().update(uri, values, null, null);
                 }
-                runOnUiThread(() -> Toast.makeText(this, R.string.imagen_guardada, Toast.LENGTH_SHORT).show());
+                runOnUiThread(() -> Toast.makeText(this, "Guardado en Pictures/Resultados/" + claseGanadora, Toast.LENGTH_LONG).show());
             }
         } catch (Exception e) {
-            // Ignorar errores de almacenamiento
+            // Ignorar
         }
     }
 
-    /** Lee un Uri de origen y lo almacena en la galería. */
-    private void guardarUriEnGaleria(Uri sourceUri) {
-        hilo.execute(() -> {
-            try {
-                BitmapFactory.Options limites = new BitmapFactory.Options();
-                limites.inJustDecodeBounds = true;
-                try (InputStream in = getContentResolver().openInputStream(sourceUri)) {
-                    BitmapFactory.decodeStream(in, null, limites);
-                }
-                BitmapFactory.Options opciones = new BitmapFactory.Options();
-                opciones.inSampleSize = Preprocesado.factorSubmuestreo(limites.outWidth, limites.outHeight, 1024);
-                Bitmap bitmap;
-                try (InputStream in = getContentResolver().openInputStream(sourceUri)) {
-                    bitmap = BitmapFactory.decodeStream(in, null, opciones);
-                }
-                if (bitmap != null) {
-                    guardarEnGaleria(bitmap);
-                }
-            } catch (Exception e) {
-                // Ignorar
+    private void reiniciarVista() {
+        tarjetaResultado.setVisibility(View.GONE);
+        ivImagen.setImageDrawable(null);
+        ivImagen.setBackgroundResource(R.color.arena);
+        esFotoCamara = false;
+        ultimoBitmapCamara = null;
+    }
+
+    private void aplicarEfectoHover(View view) {
+        view.setOnHoverListener((v, event) -> {
+            switch (event.getAction()) {
+                case MotionEvent.ACTION_HOVER_ENTER:
+                    v.animate().scaleX(1.05f).scaleY(1.05f).setDuration(150).start();
+                    v.setElevation(8f);
+                    return true;
+                case MotionEvent.ACTION_HOVER_EXIT:
+                    v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(150).start();
+                    v.setElevation(0f);
+                    return true;
+                default:
+                    return false;
             }
         });
+    }
+
+    @Override
+    protected void onNewIntent(@NonNull Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        reiniciarVista();
     }
 
     @Override
