@@ -17,4 +17,6 @@
     <string name="imagen_arrastrada_guardada">Imagen arrastrada y guardada en galería</string>
     <string name="imagen_subida_guardada">Imagen subida y guardada en la galería</string>
     <string name="volver">Volver</string>
+    <string name="volver_seleccion">← Volver a selección</string>
+    <string name="analizar_otra">Analizar otra imagen</string>
 </resources>

@@ -41,17 +41,16 @@ import java.util.concurrent.Executors;
  */
 public class MainActivity extends AppCompatActivity {
 
-    private ImageView ivImagen;
+    private ImageView ivImagen, ivImagenResultado;
+    private LinearLayout llPantallaSeleccion, llPantallaResultado;
     private TextView tvClase, tvDetalle, tvAviso;
     private LinearLayout contenedorProbabilidades;
-    private View tarjetaResultado;
 
     private ClasificadorMalaria clasificador;
     /** La inferencia se hace en un hilo aparte para no bloquear la interfaz. */
     private final ExecutorService hilo = Executors.newSingleThreadExecutor();
 
-    private boolean esFotoCamara = false;
-    private Bitmap ultimoBitmapCamara = null;
+    private Bitmap ultimoBitmapAnalizado = null;
 
     /** Selector de galería tradicional (permite navegar por álbumes y carpetas). */
     private final ActivityResultLauncher<Intent> elegirGaleriaTradicional =
@@ -85,8 +84,7 @@ public class MainActivity extends AppCompatActivity {
     private final ActivityResultLauncher<Void> hacerFoto =
             registerForActivityResult(new ActivityResultContracts.TakePicturePreview(), foto -> {
                 if (foto != null) {
-                    esFotoCamara = true;
-                    ultimoBitmapCamara = foto;
+                    ultimoBitmapAnalizado = foto;
                     clasificaBitmap(foto);
                 }
             });
@@ -97,25 +95,22 @@ public class MainActivity extends AppCompatActivity {
         setContentView(R.layout.activity_main);
 
         ivImagen = findViewById(R.id.ivImagen);
+        ivImagenResultado = findViewById(R.id.ivImagenResultado);
+        llPantallaSeleccion = findViewById(R.id.llPantallaSeleccion);
+        llPantallaResultado = findViewById(R.id.llPantallaResultado);
         MaterialCardView cardImagen = findViewById(R.id.cardImagen);
         tvClase = findViewById(R.id.tvClase);
         tvDetalle = findViewById(R.id.tvDetalle);
         tvAviso = findViewById(R.id.tvAvisoModelo);
         contenedorProbabilidades = findViewById(R.id.contenedorProbabilidades);
-        tarjetaResultado = findViewById(R.id.tarjetaResultado);
         Button btnGaleria = findViewById(R.id.btnGaleria);
         Button btnArchivo = findViewById(R.id.btnArchivo);
         Button btnCamara = findViewById(R.id.btnCamara);
+        Button btnVolverArriba = findViewById(R.id.btnVolverArriba);
+        Button btnVolverAbajo = findViewById(R.id.btnVolverAbajo);
 
         btnGaleria.setOnClickListener(v -> {
-            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-            intent.addCategory(Intent.CATEGORY_OPENABLE);
-            intent.setType("image/*");
-            try {
-                Uri picturesUri = android.provider.DocumentsContract.buildDocumentUri(
-                        "com.android.externalstorage.documents", "primary:Pictures");
-                intent.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, picturesUri);
-            } catch (Exception ignored) {}
+            Intent intent = new Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
             elegirGaleriaTradicional.launch(intent);
         });
         btnArchivo.setOnClickListener(v -> {
@@ -131,13 +126,14 @@ public class MainActivity extends AppCompatActivity {
             elegirArchivoLocal.launch(intent);
         });
         btnCamara.setOnClickListener(v -> hacerFoto.launch(null));
-        Button btnVolver = findViewById(R.id.btnVolver);
-        btnVolver.setOnClickListener(v -> reiniciarVista());
+        btnVolverArriba.setOnClickListener(v -> reiniciarVista());
+        btnVolverAbajo.setOnClickListener(v -> reiniciarVista());
 
         aplicarEfectoHover(btnGaleria);
         aplicarEfectoHover(btnArchivo);
         aplicarEfectoHover(btnCamara);
-        aplicarEfectoHover(btnVolver);
+        aplicarEfectoHover(btnVolverArriba);
+        aplicarEfectoHover(btnVolverAbajo);
 
         // Efecto visual y funcionalidad de arrastrar y soltar (Drag and Drop)
         cardImagen.setOnDragListener((v, event) -> {
@@ -201,9 +197,11 @@ public class MainActivity extends AppCompatActivity {
                 imagen = BitmapFactory.decodeStream(in, null, opciones);
             }
             if (imagen == null) throw new IOException("formato no reconocido");
+            ultimoBitmapAnalizado = imagen;
             clasificaBitmap(imagen);
         } catch (IOException | RuntimeException e) {
-            tarjetaResultado.setVisibility(View.VISIBLE);
+            llPantallaSeleccion.setVisibility(View.GONE);
+            llPantallaResultado.setVisibility(View.VISIBLE);
             tvClase.setText(R.string.error_imagen);
             tvDetalle.setText(e.getMessage());
             contenedorProbabilidades.removeAllViews();
@@ -211,8 +209,11 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void clasificaBitmap(Bitmap imagen) {
+        ultimoBitmapAnalizado = imagen;
         ivImagen.setImageBitmap(imagen);
-        tarjetaResultado.setVisibility(View.VISIBLE);
+        ivImagenResultado.setImageBitmap(imagen);
+        llPantallaSeleccion.setVisibility(View.GONE);
+        llPantallaResultado.setVisibility(View.VISIBLE);
         tvClase.setText(R.string.analizando);
         tvDetalle.setText("");
         contenedorProbabilidades.removeAllViews();
@@ -227,10 +228,9 @@ public class MainActivity extends AppCompatActivity {
         tvDetalle.setText(getString(R.string.detalle_resultado,
                 Math.round(r.confianza() * 100), r.milisegundos));
 
-        if (esFotoCamara && ultimoBitmapCamara != null) {
-            guardarBitmapEnResultados(ultimoBitmapCamara, r.claseGanadora());
-            esFotoCamara = false;
-            ultimoBitmapCamara = null;
+        if (ultimoBitmapAnalizado != null) {
+            guardarBitmapEnUploads(ultimoBitmapAnalizado, r.claseGanadora());
+            ultimoBitmapAnalizado = null;
         }
 
         // Una barra por clase con su probabilidad
@@ -247,14 +247,14 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    /** Guarda un Bitmap de la cámara en Pictures/Resultados/[ClaseGanadora] (ej: Parasitada o No infectada). */
-    private void guardarBitmapEnResultados(Bitmap bitmap, String claseGanadora) {
+    /** Guarda cualquier imagen analizada en Pictures/Uploads/[ClaseGanadora] (ej: Parasitada o No infectada). */
+    private void guardarBitmapEnUploads(Bitmap bitmap, String claseGanadora) {
         try {
             ContentValues values = new ContentValues();
             values.put(MediaStore.Images.Media.DISPLAY_NAME, "malaria_" + claseGanadora.toLowerCase(Locale.ROOT) + "_" + System.currentTimeMillis() + ".jpg");
             values.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                values.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Resultados/" + claseGanadora);
+                values.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Uploads/" + claseGanadora);
                 values.put(MediaStore.Images.Media.IS_PENDING, 1);
             }
 
@@ -270,7 +270,7 @@ public class MainActivity extends AppCompatActivity {
                     values.put(MediaStore.Images.Media.IS_PENDING, 0);
                     getContentResolver().update(uri, values, null, null);
                 }
-                runOnUiThread(() -> Toast.makeText(this, "Guardado en Pictures/Resultados/" + claseGanadora, Toast.LENGTH_LONG).show());
+                runOnUiThread(() -> Toast.makeText(this, "Guardado en Pictures/Uploads/" + claseGanadora, Toast.LENGTH_SHORT).show());
             }
         } catch (Exception e) {
             // Ignorar
@@ -278,11 +278,13 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void reiniciarVista() {
-        tarjetaResultado.setVisibility(View.GONE);
+        llPantallaSeleccion.setVisibility(View.VISIBLE);
+        llPantallaResultado.setVisibility(View.GONE);
         ivImagen.setImageDrawable(null);
+        ivImagenResultado.setImageDrawable(null);
         ivImagen.setBackgroundResource(R.color.arena);
-        esFotoCamara = false;
-        ultimoBitmapCamara = null;
+        ivImagenResultado.setBackgroundResource(R.color.arena);
+        ultimoBitmapAnalizado = null;
     }
 
     private void aplicarEfectoHover(View view) {
