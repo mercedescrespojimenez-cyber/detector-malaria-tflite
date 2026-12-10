@@ -2,6 +2,7 @@
     <string name="app_name">Detector de malaria</string>
     <string name="instrucciones">Elige una imagen de una célula de un frotis de sangre o haz una foto. El modelo indica si la célula está parasitada por <i>Plasmodium</i>.</string>
     <string name="galeria">Galería</string>
+    <string name="archivo_local">Subir local</string>
     <string name="camara">Cámara</string>
     <string name="imagen_descripcion">Imagen que se va a clasificar</string>
     <string name="resultado_titulo">Resultado</string>
@@ -11,4 +12,7 @@
     <string name="info_modelo">Modelo: MobileNetV2 con transfer learning, exportado a TensorFlow Lite. Datos: dataset malaria de TensorFlow Datasets (NIH).</string>
     <string name="error_modelo">No se ha podido cargar el modelo (%1$s). Copia modelo_malaria.tflite y labels.txt en app/src/main/assets.</string>
     <string name="error_imagen">No se ha podido leer la imagen</string>
+    <string name="imagen_guardada">Imagen guardada en la galería</string>
+    <string name="imagen_arrastrada_guardada">Imagen arrastrada y guardada en galería</string>
+    <string name="imagen_subida_guardada">Imagen subida y guardada en la galería</string>
 </resources>
