@@ -3,7 +3,7 @@
     <string name="bienvenida_titulo">Bienvenido al Detector de Malaria</string>
     <string name="instrucciones">Elige una imagen de una célula de un frotis de sangre o haz una foto. El modelo indica si la célula está parasitada por <i>Plasmodium</i>.</string>
     <string name="galeria">Galería</string>
-    <string name="archivo_local">Uploads</string>
+    <string name="archivo_local">Upload</string>
     <string name="camara">Cámara</string>
     <string name="imagen_descripcion">Imagen que se va a clasificar</string>
     <string name="resultado_titulo">Resultado</string>
@@ -19,4 +19,14 @@
     <string name="volver">Volver</string>
     <string name="volver_seleccion">← Volver a selección</string>
     <string name="analizar_otra">Analizar otra imagen</string>
+    <string name="dialogo_reanalizar_titulo">Imagen ya analizada</string>
+    <string name="dialogo_reanalizar_mensaje">La imagen ya ha sido analizada. ¿Desea continuar?</string>
+    <string name="aceptar">ACEPTAR</string>
+    <string name="cancelar">CANCELAR</string>
+    <string name="eliminar_imagen">Eliminar imagen</string>
+    <string name="imagen_eliminada">Imagen eliminada correctamente</string>
+    <string name="acceso_restringido_titulo">Acceso Restringido</string>
+    <string name="acceso_restringido_mensaje">Acceso Restringido. Sólo se pueden analizar imágenes desde la carpeta Download.</string>
+    <string name="imagen_almacenada_galeria_titulo">Almacenamiento</string>
+    <string name="imagen_almacenada_galeria_mensaje">Imagen almacenada en Galeria</string>
 </resources>

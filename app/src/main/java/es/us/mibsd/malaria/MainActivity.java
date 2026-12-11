@@ -26,12 +26,17 @@ import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.security.MessageDigest;
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -51,23 +56,64 @@ public class MainActivity extends AppCompatActivity {
     private final ExecutorService hilo = Executors.newSingleThreadExecutor();
 
     private Bitmap ultimoBitmapAnalizado = null;
+    private Uri ultimoUriGuardado = null;
+    private boolean esDragAndDrop = false;
+    private final Map<String, Uri> imagenesAnalizadasMap = new HashMap<>();
+    private String hashActualProcesando = null;
 
-    /** Selector de galería tradicional (permite navegar por álbumes y carpetas). */
-    private final ActivityResultLauncher<Intent> elegirGaleriaTradicional =
-            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
-                if (result.getResultCode() == RESULT_OK && result.getData() != null) {
-                    Uri uri = result.getData().getData();
-                    if (uri != null) {
-                        try {
-                            getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                        } catch (Exception ignored) {}
-                        clasificaUri(uri);
+    /** Comprueba si un Uri proviene de una carpeta restringida (Parasitada o No infectada). */
+    private boolean esDeCarpetaRestringida(Uri uri) {
+        if (uri == null) return false;
+        String uriString = "";
+        try {
+            uriString = java.net.URLDecoder.decode(uri.toString(), java.nio.charset.StandardCharsets.UTF_8.name()).toLowerCase(java.util.Locale.ROOT);
+        } catch (Exception e) {
+            uriString = uri.toString().toLowerCase(java.util.Locale.ROOT);
+        }
+        String path = "";
+        try {
+            String[] proj = {MediaStore.Images.Media.DATA};
+            try (android.database.Cursor cursor = getContentResolver().query(uri, proj, null, null, null)) {
+                if (cursor != null && cursor.moveToFirst()) {
+                    int colIdx = cursor.getColumnIndex(MediaStore.Images.Media.DATA);
+                    if (colIdx != -1) {
+                        String data = cursor.getString(colIdx);
+                        if (data != null) {
+                            path = data.toLowerCase(java.util.Locale.ROOT);
+                        }
                     }
                 }
-            });
+            }
+        } catch (Exception ignored) {}
 
-    /** Selector de archivo local usando el explorador de archivos (Downloads, etc.). */
-    private final ActivityResultLauncher<Intent> elegirArchivoLocal =
+        String combined = (uriString + " " + path);
+        return combined.contains("parasitada") || 
+               combined.contains("no infectada") || 
+               combined.contains("no_infectada") || 
+               combined.contains("no-infectada") ||
+               combined.contains("no%20infectada");
+    }
+
+    /** Calcula el hash SHA-256 de un Bitmap para detectar si ya fue clasificado. */
+    private String calcularHashBitmap(Bitmap bitmap) {
+        try {
+            ByteArrayOutputStream stream = new ByteArrayOutputStream();
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream);
+            byte[] bytes = stream.toByteArray();
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(bytes);
+            StringBuilder hexString = new StringBuilder();
+            for (byte b : hash) {
+                hexString.append(String.format("%02x", b));
+            }
+            return hexString.toString();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Selector de archivos / carpetas para navegar por el sistema de ficheros (Pictures, etc.). */
+    private final ActivityResultLauncher<Intent> elegirGaleriaExplorador =
             registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
                 if (result.getResultCode() == RESULT_OK && result.getData() != null) {
                     Uri uri = result.getData().getData();
@@ -104,43 +150,38 @@ public class MainActivity extends AppCompatActivity {
         tvAviso = findViewById(R.id.tvAvisoModelo);
         contenedorProbabilidades = findViewById(R.id.contenedorProbabilidades);
         Button btnGaleria = findViewById(R.id.btnGaleria);
-        Button btnArchivo = findViewById(R.id.btnArchivo);
         Button btnCamara = findViewById(R.id.btnCamara);
         Button btnVolverArriba = findViewById(R.id.btnVolverArriba);
         Button btnVolverAbajo = findViewById(R.id.btnVolverAbajo);
+        Button btnEliminarImagen = findViewById(R.id.btnEliminarImagen);
 
         btnGaleria.setOnClickListener(v -> {
-            Intent intent = new Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
-            elegirGaleriaTradicional.launch(intent);
-        });
-        btnArchivo.setOnClickListener(v -> {
             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
             intent.addCategory(Intent.CATEGORY_OPENABLE);
             intent.setType("image/*");
-            // Sugerir la carpeta de Descargas como ubicación inicial si el sistema lo soporta
             try {
-                Uri downloadsUri = android.provider.DocumentsContract.buildDocumentUri(
-                        "com.android.externalstorage.documents", "primary:Download");
-                intent.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, downloadsUri);
+                Uri picturesUri = android.provider.DocumentsContract.buildDocumentUri(
+                        "com.android.externalstorage.documents", "primary:Pictures");
+                intent.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, picturesUri);
             } catch (Exception ignored) {}
-            elegirArchivoLocal.launch(intent);
+            elegirGaleriaExplorador.launch(intent);
         });
         btnCamara.setOnClickListener(v -> hacerFoto.launch(null));
         btnVolverArriba.setOnClickListener(v -> reiniciarVista());
         btnVolverAbajo.setOnClickListener(v -> reiniciarVista());
+        btnEliminarImagen.setOnClickListener(v -> eliminarImagenActual());
 
         aplicarEfectoHover(btnGaleria);
-        aplicarEfectoHover(btnArchivo);
         aplicarEfectoHover(btnCamara);
         aplicarEfectoHover(btnVolverArriba);
         aplicarEfectoHover(btnVolverAbajo);
+        aplicarEfectoHover(btnEliminarImagen);
 
         // Efecto visual y funcionalidad de arrastrar y soltar (Drag and Drop)
         cardImagen.setOnDragListener((v, event) -> {
             switch (event.getAction()) {
                 case DragEvent.ACTION_DRAG_STARTED:
-                    return event.getClipDescription().hasMimeType("image/*") ||
-                           event.getClipDescription().hasMimeType("text/uri-list");
+                    return true;
                 case DragEvent.ACTION_DRAG_ENTERED:
                     cardImagen.setStrokeColor(getResources().getColor(R.color.caramelo, getTheme()));
                     cardImagen.setStrokeWidth(12);
@@ -153,12 +194,17 @@ public class MainActivity extends AppCompatActivity {
                     cardImagen.animate().scaleX(1.0f).scaleY(1.0f).setDuration(150).start();
                     return true;
                 case DragEvent.ACTION_DROP:
+                    requestDragAndDropPermissions(event);
                     ClipData clipData = event.getClipData();
                     if (clipData != null && clipData.getItemCount() > 0) {
                         Uri uri = clipData.getItemAt(0).getUri();
                         if (uri != null) {
+                            esDragAndDrop = true;
+                            // Efecto de pulso al soltar
+                            cardImagen.animate().scaleX(1.08f).scaleY(1.08f).setDuration(120)
+                                    .withEndAction(() -> cardImagen.animate().scaleX(1.0f).scaleY(1.0f).setDuration(120).start())
+                                    .start();
                             clasificaUri(uri);
-                            Toast.makeText(this, R.string.imagen_arrastrada_guardada, Toast.LENGTH_SHORT).show();
                             return true;
                         }
                     }
@@ -176,29 +222,82 @@ public class MainActivity extends AppCompatActivity {
             tvAviso.setText(getString(R.string.error_modelo, e.getMessage()));
             tvAviso.setVisibility(View.VISIBLE);
             btnGaleria.setEnabled(false);
-            btnArchivo.setEnabled(false);
             btnCamara.setEnabled(false);
         }
     }
 
-    /** Lee la imagen elegida, reduciéndola si es muy grande para no agotar la memoria. */
+    /** Lee la imagen elegida y comprueba restricciones de carpeta y duplicados. */
     private void clasificaUri(Uri uri) {
+        if (esDeCarpetaRestringida(uri)) {
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.acceso_restringido_titulo)
+                    .setMessage(R.string.acceso_restringido_mensaje)
+                    .setPositiveButton(R.string.aceptar, (dialog, which) -> dialog.dismiss())
+                    .show();
+            return;
+        }
+
+        try {
+            byte[] imageBytes = null;
+            try (InputStream in = getContentResolver().openInputStream(uri)) {
+                if (in != null) {
+                    ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+                    int nRead;
+                    byte[] data = new byte[16384];
+                    while ((nRead = in.read(data, 0, data.length)) != -1) {
+                        buffer.write(data, 0, nRead);
+                    }
+                    imageBytes = buffer.toByteArray();
+                }
+            }
+
+            if (imageBytes == null || imageBytes.length == 0) {
+                throw new IOException("No se pudo leer la imagen");
+            }
+
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hashBytes = digest.digest(imageBytes);
+            StringBuilder hexString = new StringBuilder();
+            for (byte b : hashBytes) {
+                hexString.append(String.format("%02x", b));
+            }
+            String hash = hexString.toString();
+
+            if (imagenesAnalizadasMap.containsKey(hash)) {
+                byte[] finalImageBytes = imageBytes;
+                new MaterialAlertDialogBuilder(this)
+                        .setTitle(R.string.dialogo_reanalizar_titulo)
+                        .setMessage(R.string.dialogo_reanalizar_mensaje)
+                        .setPositiveButton(R.string.aceptar, (dialog, which) -> ejecutarClasificacionBytes(finalImageBytes, hash))
+                        .setNegativeButton(R.string.cancelar, (dialog, which) -> dialog.dismiss())
+                        .show();
+            } else {
+                ejecutarClasificacionBytes(imageBytes, hash);
+            }
+
+        } catch (Exception e) {
+            llPantallaSeleccion.setVisibility(View.GONE);
+            llPantallaResultado.setVisibility(View.VISIBLE);
+            tvClase.setText(R.string.error_imagen);
+            tvDetalle.setText(e.getMessage());
+            contenedorProbabilidades.removeAllViews();
+        }
+    }
+
+    private void ejecutarClasificacionBytes(byte[] imageBytes, String hash) {
         try {
             BitmapFactory.Options limites = new BitmapFactory.Options();
             limites.inJustDecodeBounds = true;
-            try (InputStream in = getContentResolver().openInputStream(uri)) {
-                BitmapFactory.decodeStream(in, null, limites);
-            }
+            BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.length, limites);
+
             BitmapFactory.Options opciones = new BitmapFactory.Options();
             opciones.inSampleSize = Preprocesado.factorSubmuestreo(limites.outWidth, limites.outHeight,
                     clasificador.getAncho());
-            Bitmap imagen;
-            try (InputStream in = getContentResolver().openInputStream(uri)) {
-                imagen = BitmapFactory.decodeStream(in, null, opciones);
-            }
+            Bitmap imagen = BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.length, opciones);
+
             if (imagen == null) throw new IOException("formato no reconocido");
-            ultimoBitmapAnalizado = imagen;
-            clasificaBitmap(imagen);
+            hashActualProcesando = hash;
+            clasificaBitmapInterno(imagen);
         } catch (IOException | RuntimeException e) {
             llPantallaSeleccion.setVisibility(View.GONE);
             llPantallaResultado.setVisibility(View.VISIBLE);
@@ -209,6 +308,24 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void clasificaBitmap(Bitmap imagen) {
+        String hash = calcularHashBitmap(imagen);
+        if (hash != null && imagenesAnalizadasMap.containsKey(hash)) {
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.dialogo_reanalizar_titulo)
+                    .setMessage(R.string.dialogo_reanalizar_mensaje)
+                    .setPositiveButton(R.string.aceptar, (dialog, which) -> {
+                        hashActualProcesando = hash;
+                        clasificaBitmapInterno(imagen);
+                    })
+                    .setNegativeButton(R.string.cancelar, (dialog, which) -> dialog.dismiss())
+                    .show();
+        } else {
+            hashActualProcesando = hash;
+            clasificaBitmapInterno(imagen);
+        }
+    }
+
+    private void clasificaBitmapInterno(Bitmap imagen) {
         ultimoBitmapAnalizado = imagen;
         ivImagen.setImageBitmap(imagen);
         ivImagenResultado.setImageBitmap(imagen);
@@ -228,9 +345,10 @@ public class MainActivity extends AppCompatActivity {
         tvDetalle.setText(getString(R.string.detalle_resultado,
                 Math.round(r.confianza() * 100), r.milisegundos));
 
-        if (ultimoBitmapAnalizado != null) {
-            guardarBitmapEnUploads(ultimoBitmapAnalizado, r.claseGanadora());
-            ultimoBitmapAnalizado = null;
+        Bitmap bitmapAGuardar = ultimoBitmapAnalizado;
+        ultimoBitmapAnalizado = null;
+        if (bitmapAGuardar != null) {
+            hilo.execute(() -> guardarBitmapEnCarpetas(bitmapAGuardar, r.claseGanadora()));
         }
 
         // Una barra por clase con su probabilidad
@@ -247,14 +365,23 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    /** Guarda cualquier imagen analizada en Pictures/Uploads/[ClaseGanadora] (ej: Parasitada o No infectada). */
-    private void guardarBitmapEnUploads(Bitmap bitmap, String claseGanadora) {
+    /** Guarda cualquier imagen analizada en Pictures/[ClaseGanadora] (ej: Parasitada o No infectada). */
+    private void guardarBitmapEnCarpetas(Bitmap bitmap, String claseGanadora) {
         try {
+            if (hashActualProcesando != null && imagenesAnalizadasMap.containsKey(hashActualProcesando)) {
+                Uri uriAnterior = imagenesAnalizadasMap.get(hashActualProcesando);
+                if (uriAnterior != null) {
+                    try {
+                        getContentResolver().delete(uriAnterior, null, null);
+                    } catch (Exception ignored) {}
+                }
+            }
+
             ContentValues values = new ContentValues();
             values.put(MediaStore.Images.Media.DISPLAY_NAME, "malaria_" + claseGanadora.toLowerCase(Locale.ROOT) + "_" + System.currentTimeMillis() + ".jpg");
             values.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                values.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Uploads/" + claseGanadora);
+                values.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/" + claseGanadora);
                 values.put(MediaStore.Images.Media.IS_PENDING, 1);
             }
 
@@ -270,11 +397,54 @@ public class MainActivity extends AppCompatActivity {
                     values.put(MediaStore.Images.Media.IS_PENDING, 0);
                     getContentResolver().update(uri, values, null, null);
                 }
-                runOnUiThread(() -> Toast.makeText(this, "Guardado en Pictures/Uploads/" + claseGanadora, Toast.LENGTH_SHORT).show());
+
+                // Forzar escaneo de medios para indexado inmediato en el Photo Picker / Galería
+                try {
+                    String[] proj = {MediaStore.Images.Media.DATA};
+                    try (android.database.Cursor cursor = getContentResolver().query(uri, proj, null, null, null)) {
+                        if (cursor != null && cursor.moveToFirst()) {
+                            int colIdx = cursor.getColumnIndex(MediaStore.Images.Media.DATA);
+                            if (colIdx != -1) {
+                                String filePath = cursor.getString(colIdx);
+                                if (filePath != null) {
+                                    android.media.MediaScannerConnection.scanFile(this, new String[]{filePath}, new String[]{"image/jpeg"}, null);
+                                }
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {}
+                ultimoUriGuardado = uri;
+                if (hashActualProcesando != null) {
+                    imagenesAnalizadasMap.put(hashActualProcesando, uri);
+                }
+                if (esDragAndDrop) {
+                    esDragAndDrop = false;
+                    runOnUiThread(() -> new MaterialAlertDialogBuilder(this)
+                            .setTitle(R.string.imagen_almacenada_galeria_titulo)
+                            .setMessage(R.string.imagen_almacenada_galeria_mensaje)
+                            .setPositiveButton(R.string.aceptar, (d, w) -> d.dismiss())
+                    .show());
+                } else {
+                    String mensaje = "Imagen guardada en la Galería (Pictures/" + claseGanadora + ")";
+                    runOnUiThread(() -> Toast.makeText(this, mensaje, Toast.LENGTH_LONG).show());
+                }
             }
         } catch (Exception e) {
             // Ignorar
         }
+    }
+
+    private void eliminarImagenActual() {
+        if (ultimoUriGuardado != null) {
+            try {
+                getContentResolver().delete(ultimoUriGuardado, null, null);
+                Toast.makeText(this, R.string.imagen_eliminada, Toast.LENGTH_SHORT).show();
+            } catch (Exception ignored) {}
+            if (hashActualProcesando != null) {
+                imagenesAnalizadasMap.remove(hashActualProcesando);
+            }
+        }
+        reiniciarVista();
     }
 
     private void reiniciarVista() {
@@ -285,6 +455,8 @@ public class MainActivity extends AppCompatActivity {
         ivImagen.setBackgroundResource(R.color.arena);
         ivImagenResultado.setBackgroundResource(R.color.arena);
         ultimoBitmapAnalizado = null;
+        hashActualProcesando = null;
+        ultimoUriGuardado = null;
     }
 
     private void aplicarEfectoHover(View view) {
