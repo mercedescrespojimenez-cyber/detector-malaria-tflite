@@ -57,6 +57,7 @@ public class MainActivity extends AppCompatActivity {
 
     private Bitmap ultimoBitmapAnalizado = null;
     private Uri ultimoUriGuardado = null;
+    private Uri ultimoUriSeleccionado = null;
     private boolean esDragAndDrop = false;
     private final Map<String, Uri> imagenesAnalizadasMap = new HashMap<>();
     private String hashActualProcesando = null;
@@ -112,14 +113,15 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    /** Selector de archivos / carpetas para navegar por el sistema de ficheros (Pictures, etc.). */
+    /** Selector de archivos / carpetas para navegar por el sistema de ficheros (Pictures, Downloads, etc.). */
     private final ActivityResultLauncher<Intent> elegirGaleriaExplorador =
             registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
                 if (result.getResultCode() == RESULT_OK && result.getData() != null) {
                     Uri uri = result.getData().getData();
                     if (uri != null) {
                         try {
-                            getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                            int flags = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+                            getContentResolver().takePersistableUriPermission(uri, flags);
                         } catch (Exception ignored) {}
                         clasificaUri(uri);
                     }
@@ -159,6 +161,9 @@ public class MainActivity extends AppCompatActivity {
             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
             intent.addCategory(Intent.CATEGORY_OPENABLE);
             intent.setType("image/*");
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
             try {
                 Uri picturesUri = android.provider.DocumentsContract.buildDocumentUri(
                         "com.android.externalstorage.documents", "primary:Pictures");
@@ -228,6 +233,7 @@ public class MainActivity extends AppCompatActivity {
 
     /** Lee la imagen elegida y comprueba restricciones de carpeta y duplicados. */
     private void clasificaUri(Uri uri) {
+        ultimoUriSeleccionado = uri;
         if (esDeCarpetaRestringida(uri)) {
             new MaterialAlertDialogBuilder(this)
                     .setTitle(R.string.acceso_restringido_titulo)
@@ -434,16 +440,65 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private boolean eliminarPorRutaUri(Uri uri) {
+        if (uri == null) return false;
+        try {
+            String filePath = null;
+            String[] proj = {MediaStore.Images.Media.DATA};
+            try (android.database.Cursor cursor = getContentResolver().query(uri, proj, null, null, null)) {
+                if (cursor != null && cursor.moveToFirst()) {
+                    int colIdx = cursor.getColumnIndex(MediaStore.Images.Media.DATA);
+                    if (colIdx != -1) {
+                        filePath = cursor.getString(colIdx);
+                    }
+                }
+            }
+            if (filePath == null && "file".equalsIgnoreCase(uri.getScheme())) {
+                filePath = uri.getPath();
+            }
+            if (filePath != null) {
+                java.io.File file = new java.io.File(filePath);
+                if (file.exists()) {
+                    boolean borrado = file.delete();
+                    android.media.MediaScannerConnection.scanFile(this, new String[]{filePath}, null, null);
+                    return borrado;
+                }
+            }
+        } catch (Exception ignored) {}
+        return false;
+    }
+
     private void eliminarImagenActual() {
         if (ultimoUriGuardado != null) {
             try {
                 getContentResolver().delete(ultimoUriGuardado, null, null);
-                Toast.makeText(this, R.string.imagen_eliminada, Toast.LENGTH_SHORT).show();
             } catch (Exception ignored) {}
-            if (hashActualProcesando != null) {
-                imagenesAnalizadasMap.remove(hashActualProcesando);
-            }
+            eliminarPorRutaUri(ultimoUriGuardado);
+            ultimoUriGuardado = null;
         }
+
+        if (ultimoUriSeleccionado != null) {
+            try {
+                getContentResolver().delete(ultimoUriSeleccionado, null, null);
+            } catch (Exception ignored) {}
+
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
+                    if (android.provider.DocumentsContract.isDocumentUri(this, ultimoUriSeleccionado)) {
+                        android.provider.DocumentsContract.deleteDocument(getContentResolver(), ultimoUriSeleccionado);
+                    }
+                }
+            } catch (Exception ignored) {}
+
+            eliminarPorRutaUri(ultimoUriSeleccionado);
+            ultimoUriSeleccionado = null;
+        }
+
+        if (hashActualProcesando != null) {
+            imagenesAnalizadasMap.remove(hashActualProcesando);
+        }
+
+        Toast.makeText(this, R.string.imagen_eliminada, Toast.LENGTH_SHORT).show();
         reiniciarVista();
     }
 
@@ -457,6 +512,7 @@ public class MainActivity extends AppCompatActivity {
         ultimoBitmapAnalizado = null;
         hashActualProcesando = null;
         ultimoUriGuardado = null;
+        ultimoUriSeleccionado = null;
     }
 
     private void aplicarEfectoHover(View view) {
